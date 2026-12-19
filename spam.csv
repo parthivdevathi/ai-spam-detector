@@ -1,0 +1,20 @@
+
+message,label
+"Congratulations! You won a free iPhone. Claim now!",spam
+"URGENT! You have won a cash prize. Click here!",spam
+"Win a free gift card today!",spam
+"Your account has been selected for a special offer!",spam
+"Claim your free reward now!",spam
+"Hey, are we meeting today?",ham
+"Don't forget to bring your notebook.",ham
+"Are you coming to college tomorrow?",ham
+"I will call you in the evening.",ham
+"Thank you for helping me with my assignment.",ham
+"Can you send me the class notes?",ham
+"Let's meet after lunch.",ham
+print("Dataset size:", len(data))
+print("Label counts:")
+print(data["label"].value_counts())
+"Your appointment is confirmed.",ham
+"Please submit your assignment tomorrow.",ham
+"Happy birthday! Have a great day!",ham
