@@ -1,10 +1,11 @@
 # 🛡️ NEXUS AI
 ## Intelligent SMS Spam Detection System
 
-NEXUS AI is a machine-learning-based application designed to identify spam and genuine SMS messages using Natural Language Processing (NLP).
+NEXUS AI detects OTP messages separately and classifies other SMS messages as spam or genuine using Natural Language Processing (NLP).
 
 ### 🚀 Project Overview
-This project uses machine learning to classify SMS messages into two categories:
+The app produces three kinds of results:
+- **OTP:** Messages that appear to contain one-time passwords or verification codes.
 - **Spam:** Unwanted or suspicious messages.
 - **Ham:** Genuine or normal messages.
 
@@ -13,11 +14,12 @@ This project uses machine learning to classify SMS messages into two categories:
 - Streamlit
 - Scikit-learn
 - TF-IDF Vectorization
-- Multinomial Naive Bayes
+- Calibrated Linear Support Vector Classifier
 - Pandas
 
 ### ✨ Features
 - SMS message classification
+- OTP message detection with a safety reminder
 - Spam and genuine message detection
 - Machine learning-based predictions
 - Interactive Streamlit interface
@@ -61,8 +63,10 @@ python -m streamlit run app.py
 ```
 
 ### 🤖 Machine Learning Algorithm
-- TF-IDF for text feature extraction.
-- Multinomial Naive Bayes for SMS classification.
+- TF-IDF with word unigrams and bigrams for text feature extraction.
+- Class-weighted Linear SVM for SMS classification, with calibrated probability estimates.
+- OTP messages are detected separately using OTP and verification-code wording.
+- Duplicate-isolated, stratified holdout evaluation to keep repeated messages out of both training and test data.
 
 ### 🎓 Project Information
 **Project Name:** NEXUS AI  

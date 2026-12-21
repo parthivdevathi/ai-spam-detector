@@ -1,63 +1,104 @@
+import pickle
+from pathlib import Path
 
 import pandas as pd
-import pickle
-import os
-
-from sklearn.model_selection import train_test_split
+from sklearn.calibration import CalibratedClassifierCV
 from sklearn.feature_extraction.text import TfidfVectorizer
-from sklearn.naive_bayes import MultinomialNB
 from sklearn.metrics import accuracy_score, classification_report, confusion_matrix
+from sklearn.model_selection import StratifiedGroupKFold, StratifiedKFold
+from sklearn.svm import LinearSVC
 
-# Project folder
-folder = os.path.dirname(os.path.abspath(__file__))
 
-# Load dataset
-data = pd.read_csv(os.path.join(folder, "sms_dataset.csv"))
+PROJECT_DIR = Path(__file__).resolve().parent
+RANDOM_STATE = 42
+TEST_SIZE = 0.2
 
-print("Dataset loaded:", len(data), "messages")
 
-# Prepare data
-X = data["message"].astype(str)
-y = data["label"].str.strip().str.lower()
+def load_dataset(path):
+    data = pd.read_csv(path)
+    required_columns = {"message", "label"}
+    missing_columns = required_columns.difference(data.columns)
+    if missing_columns:
+        raise ValueError(f"Dataset is missing required columns: {', '.join(sorted(missing_columns))}")
+    if data.empty:
+        raise ValueError("Dataset is empty.")
+    if data["message"].isna().any() or data["label"].isna().any():
+        raise ValueError("Dataset contains empty messages or labels.")
 
-# Split dataset
-X_train, X_test, y_train, y_test = train_test_split(
-    X, y,
-    test_size=0.2,
-    random_state=42,
-    stratify=y
-)
+    messages = data["message"].astype(str).str.strip()
+    labels = data["label"].astype(str).str.strip().str.lower()
+    if messages.eq("").any():
+        raise ValueError("Dataset contains empty messages.")
 
-# Convert text into numerical features
-vectorizer = TfidfVectorizer(
-    stop_words="english",
-    lowercase=True
-)
+    invalid_labels = sorted(set(labels).difference({"ham", "spam"}))
+    if invalid_labels:
+        raise ValueError(f"Dataset contains unsupported labels: {', '.join(invalid_labels)}")
 
-X_train_vector = vectorizer.fit_transform(X_train)
-X_test_vector = vectorizer.transform(X_test)
+    return messages, labels
 
-# Train AI model
-model = MultinomialNB()
-model.fit(X_train_vector, y_train)
 
-# Evaluate model
-predictions = model.predict(X_test_vector)
+def create_vectorizer():
+    return TfidfVectorizer(
+        stop_words="english",
+        lowercase=True,
+        ngram_range=(1, 2),
+        min_df=2,
+        sublinear_tf=True,
+    )
 
-print("\nMODEL ACCURACY:",
-      round(accuracy_score(y_test, predictions) * 100, 2), "%")
 
-print("\nCLASSIFICATION REPORT:")
-print(classification_report(y_test, predictions))
+def create_model():
+    return CalibratedClassifierCV(
+        estimator=LinearSVC(class_weight="balanced", random_state=RANDOM_STATE),
+        cv=StratifiedKFold(n_splits=5, shuffle=True, random_state=RANDOM_STATE),
+    )
 
-print("\nCONFUSION MATRIX:")
-print(confusion_matrix(y_test, predictions))
 
-# Save model and vectorizer
-with open(os.path.join(folder, "spam_model.pkl"), "wb") as f:
-    pickle.dump(model, f)
+def main():
+    dataset_path = PROJECT_DIR / "sms_dataset.csv"
+    messages, labels = load_dataset(dataset_path)
+    print(f"Dataset loaded: {len(messages)} messages")
 
-with open(os.path.join(folder, "vectorizer.pkl"), "wb") as f:
-    pickle.dump(vectorizer, f)
+    # Keep repeated or case/whitespace-equivalent messages in a single split.
+    groups = messages.str.casefold().str.split().str.join(" ")
+    splitter = StratifiedGroupKFold(
+        n_splits=round(1 / TEST_SIZE),
+        shuffle=True,
+        random_state=RANDOM_STATE,
+    )
+    train_indices, test_indices = next(splitter.split(messages, labels, groups))
 
-print("\nNEXUS AI MODEL TRAINED SUCCESSFULLY!")
+    train_messages = messages.iloc[train_indices]
+    test_messages = messages.iloc[test_indices]
+    train_labels = labels.iloc[train_indices]
+    test_labels = labels.iloc[test_indices]
+
+    evaluation_vectorizer = create_vectorizer()
+    train_vectors = evaluation_vectorizer.fit_transform(train_messages)
+    test_vectors = evaluation_vectorizer.transform(test_messages)
+    evaluation_model = create_model()
+    evaluation_model.fit(train_vectors, train_labels)
+    predictions = evaluation_model.predict(test_vectors)
+
+    print(f"\nDuplicate-isolated holdout accuracy: {accuracy_score(test_labels, predictions) * 100:.2f}%")
+    print("\nCLASSIFICATION REPORT:")
+    print(classification_report(test_labels, predictions, labels=["ham", "spam"], zero_division=0))
+    print("CONFUSION MATRIX (rows=true, columns=predicted; ham, spam):")
+    print(confusion_matrix(test_labels, predictions, labels=["ham", "spam"]))
+
+    # Train the deployed artifacts on all available labeled messages.
+    vectorizer = create_vectorizer()
+    all_vectors = vectorizer.fit_transform(messages)
+    model = create_model()
+    model.fit(all_vectors, labels)
+
+    with (PROJECT_DIR / "spam_model.pkl").open("wb") as model_file:
+        pickle.dump(model, model_file)
+    with (PROJECT_DIR / "vectorizer.pkl").open("wb") as vectorizer_file:
+        pickle.dump(vectorizer, vectorizer_file)
+
+    print("\nNEXUS AI MODEL TRAINED SUCCESSFULLY!")
+
+
+if __name__ == "__main__":
+    main()
