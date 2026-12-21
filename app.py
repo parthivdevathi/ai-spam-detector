@@ -1,7 +1,31 @@
 
+import re
 import streamlit as st
 import pickle
 from pathlib import Path
+
+
+OTP_TERM_PATTERN = re.compile(
+    r"\b(?:otp|one[\s-]?time\s+(?:password|passcode|code)|"
+    r"(?:verification|security|login|authentication)\s+code|passcode|pin)\b",
+    re.IGNORECASE,
+)
+OTP_CONTEXT_PATTERN = re.compile(
+    r"\b(?:your\s+code|verify|verification|login|sign[\s-]?in|authenticate)\b",
+    re.IGNORECASE,
+)
+OTP_NUMBER_PATTERN = re.compile(r"\b\d{4,8}\b")
+
+
+def is_otp_message(message):
+    if OTP_TERM_PATTERN.search(message):
+        return True
+
+    return bool(
+        OTP_NUMBER_PATTERN.search(message)
+        and OTP_CONTEXT_PATTERN.search(message)
+    )
+
 
 # ---------------- PAGE SETTINGS ----------------
 
@@ -111,6 +135,12 @@ h1, h2, h3, p, label {
     box-shadow: 0 0 20px #35d6a033;
 }
 
+.otp {
+    background: #211735;
+    border: 1px solid #b47aff;
+    box-shadow: 0 0 20px #b47aff33;
+}
+
 .stTextArea textarea {
     background: #110b1d !important;
     color: white !important;
@@ -176,7 +206,7 @@ with col3:
     st.markdown("""
     <div class="metric">
         <h3>ML ALGORITHM</h3>
-        <h2>NAIVE BAYES</h2>
+        <h2>LINEAR SVM</h2>
     </div>
     """, unsafe_allow_html=True)
 
@@ -184,7 +214,10 @@ with col3:
 
 st.markdown("## 🔎 Message Analyzer")
 
-st.write("Enter an SMS message below. Our AI will analyze its content.")
+st.write(
+    "Enter any SMS message below. OTPs are detected separately; other messages "
+    "are classified using learned language patterns, not exact dataset matches."
+)
 
 with st.form("spam_form"):
 
@@ -203,38 +236,53 @@ if analyze:
     if not message.strip():
         st.warning("Please enter a message first.")
 
+    elif is_otp_message(message):
+        st.markdown("""
+        <div class="result otp">
+            <h1>🔐 OTP MESSAGE DETECTED</h1>
+            <h3>Never share a one-time code. Use it only if you requested it.</h3>
+        </div>
+        """, unsafe_allow_html=True)
+        st.caption("Check the sender and ignore unexpected OTP messages.")
+
     else:
         message_vector = vectorizer.transform([message])
 
-        prediction = model.predict(message_vector)[0]
-
-        probabilities = model.predict_proba(message_vector)[0]
-
-        confidence = max(probabilities) * 100
-
-        if prediction == "spam":
-
-            st.markdown(f"""
-            <div class="result spam">
-                <h1>🚨 SPAM DETECTED</h1>
-                <h3>This message may be unwanted or suspicious.</h3>
-                <h2>Confidence: {confidence:.2f}%</h2>
-            </div>
-            """, unsafe_allow_html=True)
-
+        if message_vector.nnz == 0:
+            st.warning(
+                "I could not assess this message because it contains no words the model recognizes. "
+                "Try entering more of the message."
+            )
         else:
+            prediction = model.predict(message_vector)[0]
 
-            st.markdown(f"""
-            <div class="result genuine">
-                <h1>✅ GENUINE MESSAGE</h1>
-                <h3>This message appears to be legitimate.</h3>
-                <h2>Confidence: {confidence:.2f}%</h2>
-            </div>
-            """, unsafe_allow_html=True)
+            probabilities = model.predict_proba(message_vector)[0]
 
-        st.caption(
-            "AI predictions are not guarantees. Always verify suspicious links and requests."
-        )
+            confidence = max(probabilities) * 100
+
+            if prediction == "spam":
+
+                st.markdown(f"""
+                <div class="result spam">
+                    <h1>🚨 SPAM DETECTED</h1>
+                    <h3>This message may be unwanted or suspicious.</h3>
+                    <h2>Confidence: {confidence:.2f}%</h2>
+                </div>
+                """, unsafe_allow_html=True)
+
+            else:
+
+                st.markdown(f"""
+                <div class="result genuine">
+                    <h1>✅ GENUINE MESSAGE</h1>
+                    <h3>This message appears to be legitimate.</h3>
+                    <h2>Confidence: {confidence:.2f}%</h2>
+                </div>
+                """, unsafe_allow_html=True)
+
+            st.caption(
+                "AI predictions are not guarantees. Always verify suspicious links and requests."
+            )
 
 # ---------------- FOOTER ----------------
 
